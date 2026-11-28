@@ -36,6 +36,13 @@ if (process.env.RAILWAY_ENVIRONMENT && !process.env.RAILWAY_VOLUME_MOUNT_PATH) {
   console.warn('[data] ⚠ На Railway не подключён Volume: аккаунты и история сотрутся при следующем деплое.');
 }
 const PORT = Number(process.env.PORT) || 3000;
+// PUBLIC_URL без схемы («yumeflix.uz»), в кавычках или со слэшем на конце приводим к виду https://yumeflix.uz
+const PUBLIC_URL = (() => {
+  const raw = String(process.env.PUBLIC_URL || '').trim().replace(/^["']|["']$/g, '');
+  if (!raw) return '';
+  try { return new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).origin; }
+  catch { console.error(`[config] ⚠ PUBLIC_URL="${raw}" — это не адрес сайта, игнорирую`); return ''; }
+})();
 
 const store = createStore(DATA);
 const indexReady = loadIndex(DATA).catch((e) => console.error('[index] ошибка', e.message));
@@ -63,7 +70,7 @@ const cookies = (req) =>
 
 // базовый адрес сайта (для redirect_uri в OAuth): PUBLIC_URL из .env или из заголовков запроса
 const baseUrl = (req) => {
-  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
+  if (PUBLIC_URL) return PUBLIC_URL;
   const proto = req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http');
   return `${proto}://${req.headers['x-forwarded-host'] || req.headers.host}`;
 };
@@ -80,8 +87,8 @@ function originAllowed(origin, req) {
   try { o = new URL(origin); } catch { return false; }
   if (o.host === (req.headers['x-forwarded-host'] || req.headers.host)) return true;
   const list = String(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (process.env.PUBLIC_URL) {
-    const p = new URL(process.env.PUBLIC_URL);
+  if (PUBLIC_URL) {
+    const p = new URL(PUBLIC_URL);
     list.push(p.origin, `${p.protocol}//www.${p.host.replace(/^www\./, '')}`);
   }
   return list.some((x) => { try { return new URL(x).origin === o.origin; } catch { return false; } });
@@ -363,8 +370,26 @@ function serveStatic(req, res, pathname) {
   });
 }
 
+// ошибка в одном запросе не должна ронять весь сервер (иначе Railway перезапускает контейнер)
+process.on('unhandledRejection', (e) => console.error('[unhandled]', e));
+
 http
-  .createServer(async (req, res) => {
+  .createServer((req, res) =>
+    handle(req, res).catch((e) => {
+      console.error('[request]', req.method, req.url, e);
+      if (!res.headersSent) send(res, 500, { error: 'internal' });
+      else res.end();
+    }),
+  )
+  .on('error', (e) => { console.error(`[server] не удалось занять порт ${PORT}:`, e.message); process.exit(1); })
+  .listen(PORT, () => {
+    const cfg = providers();
+    console.log(`▶ YumeFlix API слушает порт ${PORT} (http://localhost:${PORT})`);
+    console.log(`  данные: ${DATA}${process.env.RAILWAY_VOLUME_MOUNT_PATH ? ` · Volume: ${process.env.RAILWAY_VOLUME_MOUNT_PATH}` : ''}`);
+    console.log(`  PUBLIC_URL: ${PUBLIC_URL || '—'} · TRUST_PROXY: ${process.env.TRUST_PROXY === '1' ? 'да' : 'нет'} · Google: ${cfg.google ? 'да' : 'нет'} · Apple: ${cfg.apple ? 'да' : 'нет'}`);
+  });
+
+async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
 
@@ -375,7 +400,7 @@ http
         ok: true,
         catalog: getIndex().items.length,
         uptime: Math.round(process.uptime()),
-        via: { host: req.headers.host, forwardedHost: req.headers['x-forwarded-host'] || null, proto: req.headers['x-forwarded-proto'] || null, publicUrl: process.env.PUBLIC_URL || null, dataDir: DATA },
+        via: { host: req.headers.host, forwardedHost: req.headers['x-forwarded-host'] || null, proto: req.headers['x-forwarded-proto'] || null, publicUrl: PUBLIC_URL || null, dataDir: DATA },
         // состояние настройки без самих секретов
         config: {
           volume: process.env.RAILWAY_ENVIRONMENT ? !!process.env.RAILWAY_VOLUME_MOUNT_PATH && DATA.startsWith(process.env.RAILWAY_VOLUME_MOUNT_PATH) : null,
@@ -408,5 +433,4 @@ http
       }
     }
     send(res, 404, { error: 'not_found' });
-  })
-  .listen(PORT, () => console.log(`▶ Сайт запущен: http://localhost:${PORT}`));
+}
