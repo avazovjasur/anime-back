@@ -17,7 +17,24 @@ try { process.loadEnvFile(path.join(ROOT, '.env')); } catch {}
 const PUBLIC = path.resolve(ROOT, process.env.FRONTEND_DIST || path.join('frontend', 'dist'));
 // данные пользователей и кэш каталога. На Railway/Render это должен быть подключённый Volume (DATA_DIR=/data),
 // иначе файловая система контейнера очищается при каждом деплое и аккаунты пропадут
-const DATA = path.resolve(ROOT, process.env.DATA_DIR || 'data');
+const DATA = (() => {
+  // DATA_DIR вручную, иначе путь подключённого Volume Railway (переменную задаёт сам Railway), иначе ./data
+  const want = path.resolve(ROOT, process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || 'data');
+  try {
+    fs.mkdirSync(want, { recursive: true });
+    fs.accessSync(want, fs.constants.W_OK);
+    return want;
+  } catch (e) {
+    // не падаем (иначе деплой не пройдёт проверку живости), но громко предупреждаем
+    const fallback = path.join(ROOT, 'data');
+    console.error(`[data] ⚠ Папка ${want} недоступна для записи (${e.code}). Использую ${fallback} — данные НЕ сохранятся после передеплоя. Подключите Volume с mount path ${want}.`);
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+})();
+if (process.env.RAILWAY_ENVIRONMENT && !process.env.RAILWAY_VOLUME_MOUNT_PATH) {
+  console.warn('[data] ⚠ На Railway не подключён Volume: аккаунты и история сотрутся при следующем деплое.');
+}
 const PORT = Number(process.env.PORT) || 3000;
 
 const store = createStore(DATA);
