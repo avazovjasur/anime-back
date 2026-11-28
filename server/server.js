@@ -352,7 +352,15 @@ http
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
 
     // проверка живости для Railway/Render (без сессии и cookie)
-    if (url.pathname === '/api/health') return send(res, 200, { ok: true, catalog: getIndex().items.length, uptime: Math.round(process.uptime()) });
+    // via — что сервер видит за прокси (помогает проверить связку Vercel → Railway)
+    if (url.pathname === '/api/health') {
+      return send(res, 200, {
+        ok: true,
+        catalog: getIndex().items.length,
+        uptime: Math.round(process.uptime()),
+        via: { host: req.headers.host, forwardedHost: req.headers['x-forwarded-host'] || null, proto: req.headers['x-forwarded-proto'] || null, publicUrl: process.env.PUBLIC_URL || null, dataDir: DATA },
+      });
+    }
 
     // CSRF: изменяющие запросы — только JSON и только со своего сайта (исключение — callback Apple, он приходит формой с appleid.apple.com)
     if (req.method === 'POST' && url.pathname !== '/api/auth/apple/callback') {
