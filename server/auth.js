@@ -148,7 +148,7 @@ export function registerAuthRoutes(route, { store, startSession, clearSession, b
 
   // ---------- вход по логину и паролю ----------
   route('POST', /^\/api\/auth\/login$/, async (ctx) => {
-    const ip = ctx.req.socket.remoteAddress;
+    const ip = ctx.ip || ctx.req.socket.remoteAddress; // реальный IP за прокси (см. TRUST_PROXY)
     if (limited(ip)) return err(429, 'too_many', 'Слишком много попыток. Подождите 10 минут');
     const login = normLogin(ctx.body.login);
     const target = store.findBy('login', login);

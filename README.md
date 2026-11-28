@@ -38,6 +38,9 @@ npm run dev              # API :3000 с автоперезапуском + Vite 
 | `PORT` | порт сервера, по умолчанию 3000 |
 | `PUBLIC_URL` | публичный адрес, на сервере `https://yumeflix.uz`; из него строятся redirect_uri для OAuth |
 | `FRONTEND_DIST` | путь к собранному фронтенду, по умолчанию `./frontend/dist` |
+| `DATA_DIR` | папка данных, по умолчанию `./data`; на Railway это Volume `/data` |
+| `TRUST_PROXY` | `1`, если сервер стоит за прокси (Vercel, Railway): берёт реальный IP из X-Forwarded-For |
+| `ALLOWED_ORIGINS` | дополнительные сайты для изменяющих запросов (через запятую) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | вход через Google |
 | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_PATH` | вход через Apple |
 
@@ -56,7 +59,24 @@ npm run dev              # API :3000 с автоперезапуском + Vite 
   - защита от CSRF: изменяющие запросы принимаются только в JSON и только со своего Origin;
   - OAuth реализован через `state`, для Google дополнительно PKCE.
 
-## Выкладка на yumeflix.uz
+## Railway (бесплатный хостинг)
+
+1. **New Project → Deploy from GitHub repo → anime-back.** Команда запуска и проверка живости берутся из [railway.json](railway.json).
+2. **Обязательно подключите Volume:** в меню сервиса выберите **Add Volume**, укажите **Mount path** `/data`.
+   Без этого `data/db.json` (аккаунты, история) сотрётся при каждом передеплое.
+3. В разделе **Variables** задайте:
+   ```
+   DATA_DIR=/data
+   PUBLIC_URL=https://yumeflix.uz
+   TRUST_PROXY=1
+   GOOGLE_CLIENT_ID=...        # если нужен вход через Google
+   GOOGLE_CLIENT_SECRET=...
+   ```
+4. В **Settings → Networking → Generate Domain** получите адрес вида `xxx.up.railway.app`. Его нужно вписать в `vercel.json` фронтенда.
+
+Фронтенд хостится на Vercel и проксирует `/api/*` сюда. Подробности в README репозитория anime-front.
+
+## Выкладка на свой сервер (VPS)
 
 ```bash
 # на сервере

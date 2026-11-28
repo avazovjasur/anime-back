@@ -15,7 +15,9 @@ try { process.loadEnvFile(path.join(ROOT, '.env')); } catch {}
 
 // собранный фронтенд (репозиторий anime-front): FRONTEND_DIST из .env или ./frontend/dist рядом с сервером
 const PUBLIC = path.resolve(ROOT, process.env.FRONTEND_DIST || path.join('frontend', 'dist'));
-const DATA = path.join(ROOT, 'data');
+// данные пользователей и кэш каталога. На Railway/Render это должен быть подключённый Volume (DATA_DIR=/data),
+// иначе файловая система контейнера очищается при каждом деплое и аккаунты пропадут
+const DATA = path.resolve(ROOT, process.env.DATA_DIR || 'data');
 const PORT = Number(process.env.PORT) || 3000;
 
 const store = createStore(DATA);
@@ -49,6 +51,24 @@ const baseUrl = (req) => {
   return `${proto}://${req.headers['x-forwarded-host'] || req.headers.host}`;
 };
 const secure = (req) => baseUrl(req).startsWith('https://');
+
+// IP посетителя. За прокси (Vercel → Railway) socket видит адрес прокси, поэтому при TRUST_PROXY=1
+// берём первый адрес из X-Forwarded-For (Vercel выставляет его сам, клиент подменить не может)
+const clientIp = (req) =>
+  (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress;
+
+// с каких сайтов принимаем изменяющие запросы: свой хост, PUBLIC_URL (+ www) и ALLOWED_ORIGINS через запятую
+function originAllowed(origin, req) {
+  let o;
+  try { o = new URL(origin); } catch { return false; }
+  if (o.host === (req.headers['x-forwarded-host'] || req.headers.host)) return true;
+  const list = String(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (process.env.PUBLIC_URL) {
+    const p = new URL(process.env.PUBLIC_URL);
+    list.push(p.origin, `${p.protocol}//www.${p.host.replace(/^www\./, '')}`);
+  }
+  return list.some((x) => { try { return new URL(x).origin === o.origin; } catch { return false; } });
+}
 
 function addCookie(res, str) {
   const prev = res.getHeader('Set-Cookie');
@@ -331,11 +351,13 @@ http
     const url = new URL(req.url, 'http://x');
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
 
+    // проверка живости для Railway/Render (без сессии и cookie)
+    if (url.pathname === '/api/health') return send(res, 200, { ok: true, catalog: getIndex().items.length, uptime: Math.round(process.uptime()) });
+
     // CSRF: изменяющие запросы — только JSON и только со своего сайта (исключение — callback Apple, он приходит формой с appleid.apple.com)
     if (req.method === 'POST' && url.pathname !== '/api/auth/apple/callback') {
       const origin = req.headers.origin;
-      const host = req.headers['x-forwarded-host'] || req.headers.host;
-      if (origin && new URL(origin).host !== host) return send(res, 403, { error: 'bad_origin' });
+      if (origin && !originAllowed(origin, req)) return send(res, 403, { error: 'bad_origin' });
       if (!(req.headers['content-type'] || '').includes('application/json')) return send(res, 415, { error: 'json_only' });
     }
 
@@ -345,7 +367,7 @@ http
       if (!m) continue;
       try {
         const body = req.method === 'POST' ? await readBody(req) : null;
-        const out = await r.fn({ m, q: url.searchParams, body, u, uid, sid, req, res });
+        const out = await r.fn({ m, q: url.searchParams, body, u, uid, sid, req, res, ip: clientIp(req) });
         if (out && out.redirect) { res.writeHead(302, { Location: out.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
         if (out && out.status) return send(res, out.status, out.body);
         return send(res, 200, out ?? {});
