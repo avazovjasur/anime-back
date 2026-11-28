@@ -61,7 +61,8 @@ npm run dev              # API :3000 с автоперезапуском + Vite 
 
 ## Railway (бесплатный хостинг)
 
-1. **New Project → Deploy from GitHub repo → anime-back.** Команда запуска и проверка живости берутся из [railway.json](railway.json).
+1. **New Project → Deploy from GitHub repo → anime-back.** Команда запуска и перезапуск при падении берутся из [railway.json](railway.json).
+   Healthcheck в Railway не включайте: с подключённым Volume старый контейнер всё равно останавливается до старта нового, а проверка только срывает деплой. `/api/health` можно открыть вручную, чтобы проверить настройку.
 2. **Обязательно подключите Volume:** в меню сервиса выберите **Add Volume**, укажите **Mount path** `/data`.
    Без этого `data/db.json` (аккаунты, история) сотрётся при каждом передеплое.
 3. В разделе **Variables** задайте:
