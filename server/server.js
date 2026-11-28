@@ -376,6 +376,12 @@ http
         catalog: getIndex().items.length,
         uptime: Math.round(process.uptime()),
         via: { host: req.headers.host, forwardedHost: req.headers['x-forwarded-host'] || null, proto: req.headers['x-forwarded-proto'] || null, publicUrl: process.env.PUBLIC_URL || null, dataDir: DATA },
+        // состояние настройки без самих секретов
+        config: {
+          volume: process.env.RAILWAY_ENVIRONMENT ? !!process.env.RAILWAY_VOLUME_MOUNT_PATH && DATA.startsWith(process.env.RAILWAY_VOLUME_MOUNT_PATH) : null,
+          trustProxy: process.env.TRUST_PROXY === '1',
+          ...providers(),
+        },
       });
     }
 
