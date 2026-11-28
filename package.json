@@ -1,0 +1,17 @@
+{
+  "name": "yumeflix-api",
+  "version": "1.0.0",
+  "description": "YumeFlix (yumeflix.uz) — бэкенд: прокси AniLibria API, аккаунты (пароль, Google, Apple), история просмотра, рекомендации, топы",
+  "type": "module",
+  "main": "server/server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "node --watch server/server.js",
+    "build:front": "npm --prefix frontend run build"
+  },
+  "engines": {
+    "node": ">=21"
+  }
+}

@@ -1,0 +1,13 @@
+node_modules/
+# данные пользователей и кэш каталога — только на сервере
+data/
+# секреты
+.env
+*.p8
+# фронтенд живёт в отдельном репозитории: github.com/avazovjasur/anime-front
+frontend/
+# у бэкенда нет зависимостей, достаточно package-lock.json
+yarn.lock
+*.log
+.DS_Store
+Thumbs.db
