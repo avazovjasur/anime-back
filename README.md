@@ -36,7 +36,7 @@ npm run dev              # API :3000 с автоперезапуском + Vite 
 | Переменная | Зачем |
 |---|---|
 | `PORT` | порт сервера, по умолчанию 3000 |
-| `PUBLIC_URL` | публичный адрес, на сервере `https://yumeflix.uz`; из него строятся redirect_uri для OAuth |
+| `PUBLIC_URL` | адреса сайта через запятую, первый основной: `https://anime-front-two.vercel.app,https://yumeflix.uz`. С них принимаются изменяющие запросы, на них возвращают Google и Apple |
 | `FRONTEND_DIST` | путь к собранному фронтенду, по умолчанию `./frontend/dist` |
 | `DATA_DIR` | папка данных, по умолчанию `./data`; на Railway это Volume `/data` |
 | `TRUST_PROXY` | `1`, если сервер стоит за прокси (Vercel, Railway): берёт реальный IP из X-Forwarded-For |
@@ -68,7 +68,7 @@ npm run dev              # API :3000 с автоперезапуском + Vite 
 3. В разделе **Variables** задайте:
    ```
    DATA_DIR=/data
-   PUBLIC_URL=https://yumeflix.uz
+   PUBLIC_URL=https://anime-front-two.vercel.app,https://yumeflix.uz
    TRUST_PROXY=1
    GOOGLE_CLIENT_ID=...        # если нужен вход через Google
    GOOGLE_CLIENT_SECRET=...

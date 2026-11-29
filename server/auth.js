@@ -240,7 +240,9 @@ export function registerAuthRoutes(route, { store, startSession, clearSession, b
       const state = b64url(crypto.randomBytes(24));
       const verifier = b64url(crypto.randomBytes(32));
       const mode = q.get('mode') === 'link' ? 'link' : 'login';
-      const redirectUri = `${baseUrl(req)}/api/auth/${provider}/callback`;
+      // фронт присылает свой адрес (?origin=): сайт может быть открыт на нескольких адресах (Vercel, свой домен),
+      // а Vercel не передаёт исходный Host. Принимается только адрес из списка своих сайтов (PUBLIC_URL)
+      const redirectUri = `${baseUrl(req, q.get('origin'))}/api/auth/${provider}/callback`;
       // sid храним в state: Apple возвращает пользователя POST-запросом с другого сайта, куда cookie SameSite=Lax не приходят
       states.set(state, { provider, mode, sid, ret: safeReturn(q.get('return')), verifier, redirectUri, exp: Date.now() + 600_000 });
       if (provider === 'google') {

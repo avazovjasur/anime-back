@@ -36,13 +36,27 @@ if (process.env.RAILWAY_ENVIRONMENT && !process.env.RAILWAY_VOLUME_MOUNT_PATH) {
   console.warn('[data] ⚠ На Railway не подключён Volume: аккаунты и история сотрутся при следующем деплое.');
 }
 const PORT = Number(process.env.PORT) || 3000;
-// PUBLIC_URL без схемы («yumeflix.uz»), в кавычках или со слэшем на конце приводим к виду https://yumeflix.uz
-const PUBLIC_URL = (() => {
-  const raw = String(process.env.PUBLIC_URL || '').trim().replace(/^["']|["']$/g, '');
-  if (!raw) return '';
-  try { return new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).origin; }
-  catch { console.error(`[config] ⚠ PUBLIC_URL="${raw}" — это не адрес сайта, игнорирую`); return ''; }
-})();
+// адрес без схемы («yumeflix.uz»), в кавычках или со слэшем на конце приводим к виду https://yumeflix.uz
+const normOrigin = (raw, name) => {
+  const s = String(raw || '').trim().replace(/^["']|["']$/g, '');
+  if (!s) return '';
+  try { return new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`).origin; }
+  catch { if (name) console.error(`[config] ⚠ ${name}="${s}" — это не адрес сайта, игнорирую`); return ''; }
+};
+const csv = (v) => String(v || '').split(',');
+// PUBLIC_URL — адреса, на которых открыт сайт, через запятую: первый основной (для него строятся ссылки по умолчанию),
+// например «https://anime-front-two.vercel.app,https://yumeflix.uz». Фронт на Vercel ходит сюда через прокси,
+// а Vercel не передаёт исходный Host — поэтому список задаётся явно
+const PUBLIC_URLS = csv(process.env.PUBLIC_URL).map((x) => normOrigin(x, 'PUBLIC_URL')).filter(Boolean);
+const PUBLIC_URL = PUBLIC_URLS[0] || '';
+// свои сайты: PUBLIC_URL (+ www для доменов вида yumeflix.uz) и ALLOWED_ORIGINS
+const SITE_ORIGINS = new Set([
+  ...PUBLIC_URLS.flatMap((o) => {
+    const u = new URL(o);
+    return u.hostname.split('.').length === 2 ? [o, `${u.protocol}//www.${u.host}`] : [o];
+  }),
+  ...csv(process.env.ALLOWED_ORIGINS).map((x) => normOrigin(x, 'ALLOWED_ORIGINS')).filter(Boolean),
+]);
 
 const store = createStore(DATA);
 const indexReady = loadIndex(DATA).catch((e) => console.error('[index] ошибка', e.message));
@@ -68,8 +82,14 @@ const readBody = (req) =>
 const cookies = (req) =>
   Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=').map((x) => { try { return decodeURIComponent(x); } catch { return x; } })).filter((x) => x[0]));
 
-// базовый адрес сайта (для redirect_uri в OAuth): PUBLIC_URL из .env или из заголовков запроса
-const baseUrl = (req) => {
+// базовый адрес сайта (для redirect_uri в OAuth):
+// 1) адрес, который прислал сам фронт (?origin=), если он в списке своих сайтов;
+// 2) Origin/Referer запроса, если это один из своих сайтов; 3) основной PUBLIC_URL; 4) адрес из заголовков запроса
+const baseUrl = (req, wanted) => {
+  for (const c of [wanted, req.headers.origin, req.headers.referer]) {
+    const o = normOrigin(c);
+    if (o && SITE_ORIGINS.has(o)) return o;
+  }
   if (PUBLIC_URL) return PUBLIC_URL;
   const proto = req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http');
   return `${proto}://${req.headers['x-forwarded-host'] || req.headers.host}`;
@@ -81,17 +101,12 @@ const secure = (req) => baseUrl(req).startsWith('https://');
 const clientIp = (req) =>
   (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress;
 
-// с каких сайтов принимаем изменяющие запросы: свой хост, PUBLIC_URL (+ www) и ALLOWED_ORIGINS через запятую
+// с каких сайтов принимаем изменяющие запросы: свой хост и свои сайты (PUBLIC_URL + www, ALLOWED_ORIGINS)
 function originAllowed(origin, req) {
   let o;
   try { o = new URL(origin); } catch { return false; }
   if (o.host === (req.headers['x-forwarded-host'] || req.headers.host)) return true;
-  const list = String(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (PUBLIC_URL) {
-    const p = new URL(PUBLIC_URL);
-    list.push(p.origin, `${p.protocol}//www.${p.host.replace(/^www\./, '')}`);
-  }
-  return list.some((x) => { try { return new URL(x).origin === o.origin; } catch { return false; } });
+  return SITE_ORIGINS.has(o.origin);
 }
 
 function addCookie(res, str) {
@@ -386,7 +401,7 @@ http
     const cfg = providers();
     console.log(`▶ YumeFlix API слушает порт ${PORT} (http://localhost:${PORT})`);
     console.log(`  данные: ${DATA}${process.env.RAILWAY_VOLUME_MOUNT_PATH ? ` · Volume: ${process.env.RAILWAY_VOLUME_MOUNT_PATH}` : ''}`);
-    console.log(`  PUBLIC_URL: ${PUBLIC_URL || '—'} · TRUST_PROXY: ${process.env.TRUST_PROXY === '1' ? 'да' : 'нет'} · Google: ${cfg.google ? 'да' : 'нет'} · Apple: ${cfg.apple ? 'да' : 'нет'}`);
+    console.log(`  свои сайты: ${[...SITE_ORIGINS].join(', ') || '—'} · TRUST_PROXY: ${process.env.TRUST_PROXY === '1' ? 'да' : 'нет'} · Google: ${cfg.google ? 'да' : 'нет'} · Apple: ${cfg.apple ? 'да' : 'нет'}`);
   });
 
 async function handle(req, res) {
@@ -400,7 +415,7 @@ async function handle(req, res) {
         ok: true,
         catalog: getIndex().items.length,
         uptime: Math.round(process.uptime()),
-        via: { host: req.headers.host, forwardedHost: req.headers['x-forwarded-host'] || null, proto: req.headers['x-forwarded-proto'] || null, publicUrl: PUBLIC_URL || null, dataDir: DATA },
+        via: { host: req.headers.host, forwardedHost: req.headers['x-forwarded-host'] || null, proto: req.headers['x-forwarded-proto'] || null, publicUrl: PUBLIC_URL || null, sites: [...SITE_ORIGINS], dataDir: DATA },
         // состояние настройки без самих секретов
         config: {
           volume: process.env.RAILWAY_ENVIRONMENT ? !!process.env.RAILWAY_VOLUME_MOUNT_PATH && DATA.startsWith(process.env.RAILWAY_VOLUME_MOUNT_PATH) : null,
