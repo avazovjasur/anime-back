@@ -41,6 +41,8 @@ export function slim(r) {
     season_value: r.season?.value,
     poster: img(p.optimized?.src || p.src),
     poster_small: img(p.optimized?.preview || p.preview || p.src),
+    // крошечная версия (~250 байт): размытая заглушка, пока грузится постер (эффект как BlurHash у Wolt)
+    poster_thumb: img(p.optimized?.thumbnail || p.thumbnail),
     genres: (r.genres || []).map((g) => ({ id: g.id, name: g.name })),
     age: r.age_rating?.label,
     age_value: r.age_rating?.value,
@@ -96,7 +98,7 @@ export function full(r) {
 
 // ---------- Индекс каталога (нужен для хитов и рекомендаций) ----------
 const INDEX_TTL = 12 * 3600 * 1000;
-const INDEX_VERSION = 2; // увеличить при изменении полей slim() — индекс пересоберётся
+const INDEX_VERSION = 3; // увеличить при изменении полей slim() — индекс пересоберётся
 let index = { builtAt: 0, items: [] };
 let building = null;
 
